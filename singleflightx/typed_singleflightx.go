@@ -18,7 +18,7 @@ type typedFlightGroup[T any] struct {
 	lock  sync.Mutex
 }
 
-// NewSingleFlight returns a SingleFlight.
+// NewTypedSingleFlight returns a TypedSingleFlight.
 func NewTypedSingleFlight[T any]() TypedSingleFlight[T] {
 	return &typedFlightGroup[T]{
 		calls: make(map[string]*typedCall[T]),

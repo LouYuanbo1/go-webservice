@@ -1,14 +1,37 @@
 package rabbitmq
 
-import "errors"
+import (
+	"errors"
 
-var (
-	ErrConnectFailed         = errors.New("event/rabbitmq: connect failed")
-	ErrChannelFailed         = errors.New("event/rabbitmq: channel failed")
-	ErrExchangeDeclareFailed = errors.New("event/rabbitmq: exchange declare failed")
-	ErrQueueDeclareFailed    = errors.New("event/rabbitmq: queue declare failed")
-	ErrQueueBindFailed       = errors.New("event/rabbitmq: queue bind failed")
-	ErrConsumeFailed         = errors.New("event/rabbitmq: consume failed")
-	ErrPublishFailed         = errors.New("event/rabbitmq: publish failed")
-	ErrClosed                = errors.New("event/rabbitmq: bus closed")
+	"github.com/LouYuanbo1/go-webservice/errorx"
 )
+
+const (
+	PkgName = "rabbitmq"
+)
+
+var errf = errorx.NewFactory(PkgName)
+
+// 预定义的 Sentinel 错误（用于 errors.Is 判断）
+var (
+	ErrConnectFailed         = errors.New("connect failed")
+	ErrChannelFailed         = errors.New("channel failed")
+	ErrExchangeDeclareFailed = errors.New("exchange declare failed")
+	ErrQueueDeclareFailed    = errors.New("queue declare failed")
+	ErrQueueBindFailed       = errors.New("queue bind failed")
+	ErrConsumeFailed         = errors.New("consume failed")
+	ErrPublishFailed         = errors.New("publish failed")
+	ErrClosed                = errors.New("bus closed")
+)
+
+func NewError(kind error, op string) error {
+	return errf.New(kind, op)
+}
+
+func Wrap(kind, cause error, op string) error {
+	return errf.Wrap(kind, cause, op)
+}
+
+func WrapWithDetails(kind, cause error, op, details string) error {
+	return errf.WrapWithDetails(kind, cause, op, details)
+}

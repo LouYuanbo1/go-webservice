@@ -2,8 +2,8 @@ package gormx
 
 import (
 	"context"
+	"fmt"
 
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -152,77 +152,49 @@ func (e *Executor) Having(query any, args ...any) *Executor {
 Exec 执行原始 SQL 语句,注意:使用Exec时,前方的查询条件会被忽略
 */
 func (e *Executor) Exec(ctx context.Context, sql string, values ...any) error {
-	prefix := "Exec"
-
 	result := e.db.WithContext(ctx).Exec(sql, values...)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(
-			ErrExecFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrExecFailed
 	}
 	return nil
 }
 
 func (e *Executor) Create[T any, PT PointerModel[T]](ctx context.Context, model PT) error {
-	prefix := "Create"
 	if model == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Create(model)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(
-			ErrCreateFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrCreateFailed
 	}
 	return nil
 }
+
 func (e *Executor) CreateInBatches[T any](ctx context.Context, models *[]T, batchSize int) error {
-	prefix := "CreateInBatches"
 	if models == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).CreateInBatches(models, batchSize)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(
-			ErrCreateFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrCreateFailed
 	}
 	return nil
 }
 
 func (e *Executor) First[T any, PT PointerModel[T]](ctx context.Context, dest PT, conds ...any) error {
-	prefix := "First"
 	if dest == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).First(dest, conds...)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrFirstFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
-
+		return ErrFirstFailed
 	}
 	return nil
 }
@@ -231,138 +203,88 @@ func (e *Executor) First[T any, PT PointerModel[T]](ctx context.Context, dest PT
 Pluck 从查询结果中提取指定字段的值,并将其存储到 dest 中
 */
 func (e *Executor) Pluck[T any](ctx context.Context, column string, dest *T) error {
-	prefix := "Pluck"
 	if dest == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Pluck(column, dest)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrPluckFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
-
+		return ErrPluckFailed
 	}
 	return nil
 }
 
 func (e *Executor) Scan[T any](ctx context.Context, dest *T) error {
-	prefix := "Scan"
 	if dest == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Scan(dest)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrScanFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
-
+		return ErrScanFailed
 	}
 	return nil
 }
 
 func (e *Executor) Find[T any](ctx context.Context, dest *[]T, conds ...any) error {
-	prefix := "Find"
 	if dest == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Find(dest, conds...)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrFindFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
-
+		return ErrFindFailed
 	}
 	return nil
 }
 
 func (e *Executor) FindInBatches[T any](ctx context.Context, batchSize int, fn func(tx *Executor, batch int, dest *[]T) error) error {
-	prefix := "FindInBatches"
-
 	dest := make([]T, batchSize)
 	result := e.db.WithContext(ctx).FindInBatches(&dest, batchSize, func(tx *gorm.DB, batch int) error {
 		return fn(NewExecutor(tx), batch, &dest)
 	})
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(
-			ErrFindFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrFindFailed
 	}
 	return nil
 }
 
 func (e *Executor) Count(ctx context.Context, count *int64) error {
-	prefix := "Count"
 	if count == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Count(count)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(
-			ErrCountFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrCountFailed
 	}
 	return nil
 }
 
 // Update 更新单个字段（value 用 any 不可避免，但比 map 安全得多）
 func (e *Executor) Update(ctx context.Context, column string, value any) error {
-	prefix := "Update"
-
 	result := e.db.WithContext(ctx).Update(column, value)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(
-			ErrUpdateFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrUpdateFailed
 	}
 	return nil
 }
 
 func (e *Executor) Updates[T any, PT PointerModel[T]](ctx context.Context, updateData PT) error {
-	prefix := "Updates"
 	if updateData == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Updates(updateData)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrUpdatesFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrUpdatesFailed
 	}
 	return nil
 }
@@ -371,23 +293,17 @@ func (e *Executor) Updates[T any, PT PointerModel[T]](ctx context.Context, updat
 UpdatesByStruct 使用结构体字段更新,忽略0值
 */
 func (e *Executor) UpdatesByStruct[T any, PT PointerModel[T]](ctx context.Context, filter PT, updateData PT) error {
-	prefix := "UpdatesByStruct"
 	if updateData == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 	if filter == nil {
-		return errorx.New(ErrInvalidFilter, "gormx", prefix, nil)
+		return ErrInvalidFilter
 	}
 
 	result := e.db.WithContext(ctx).Where(filter).Updates(updateData)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrUpdatesFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrUpdatesFailed
 	}
 	return nil
 }
@@ -396,23 +312,17 @@ func (e *Executor) UpdatesByStruct[T any, PT PointerModel[T]](ctx context.Contex
 UpdatesByMap 使用 map 字段更新,不忽略0值
 */
 func (e *Executor) UpdatesByMap[T any, PT PointerModel[T]](ctx context.Context, filter map[string]any, updateData PT) error {
-	prefix := "UpdatesByMap"
 	if updateData == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 	if len(filter) == 0 {
-		return errorx.New(ErrInvalidFilter, "gormx", prefix, nil)
+		return ErrInvalidFilter
 	}
 
 	result := e.db.WithContext(ctx).Where(filter).Updates(updateData)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrUpdatesFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrUpdatesFailed
 	}
 	return nil
 }
@@ -456,20 +366,14 @@ go
 db.Delete(ctx, &model.Product{ProductCode: code})
 */
 func (e *Executor) Delete[T any, PT PointerModel[T]](ctx context.Context, dest PT, conds ...any) error {
-	prefix := "Delete"
 	if dest == nil {
-		return errorx.New(ErrInvalidModel, "gormx", prefix, nil)
+		return ErrInvalidModel
 	}
 
 	result := e.db.WithContext(ctx).Delete(dest, conds...)
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrDeleteFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrDeleteFailed
 	}
 	return nil
 }
@@ -478,20 +382,14 @@ func (e *Executor) Delete[T any, PT PointerModel[T]](ctx context.Context, dest P
 DeleteByStruct 使用结构体字段删除,忽略0值
 */
 func (e *Executor) DeleteByStruct[T any, PT PointerModel[T]](ctx context.Context, filter PT) error {
-	prefix := "DeleteByStruct"
 	if filter == nil {
-		return errorx.New(ErrInvalidFilter, "gormx", prefix, nil)
+		return ErrInvalidFilter
 	}
 
 	result := e.db.WithContext(ctx).Where(filter).Delete(new(T))
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrDeleteFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table,
-			result.Error,
-		)
+		return ErrDeleteFailed
 	}
 	return nil
 }
@@ -500,9 +398,8 @@ func (e *Executor) DeleteByStruct[T any, PT PointerModel[T]](ctx context.Context
 DeleteByMap 使用 map 字段删除,不忽略0值,注意此函数需要显式模型类型
 */
 func (e *Executor) DeleteByMap[T any](ctx context.Context, filter map[string]any) error {
-	prefix := "DeleteByMap"
 	if len(filter) == 0 {
-		return errorx.New(ErrInvalidFilter, "gormx", prefix, nil)
+		return ErrInvalidFilter
 	}
 
 	// 核心：使用 new(T) 获取空模型，既获取表名，又保留 GORM 特性
@@ -511,12 +408,7 @@ func (e *Executor) DeleteByMap[T any](ctx context.Context, filter map[string]any
 		Delete(new(T))
 
 	if result.Error != nil {
-		return errorx.NewWithDetails(ErrDeleteFailed,
-			"gormx",
-			prefix,
-			result.Statement.Table, // 这里拿到的表名就是 GORM 解析后的真实表名
-			result.Error,
-		)
+		return fmt.Errorf("%w : %w", ErrDeleteFailed, result.Error)
 	}
 	return nil
 }

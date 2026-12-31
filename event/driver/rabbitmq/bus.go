@@ -6,7 +6,6 @@ import (
 	"log"
 	"sync"
 
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"github.com/LouYuanbo1/go-webservice/event"
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -39,12 +38,11 @@ type subscription struct {
 // NewBus 创建基于 RabbitMQ topic 交换机的事件总线，声明 topic 类型交换机并探测连接。
 func NewBus(cfg *Config) (*Bus, error) {
 	if cfg == nil {
-		return nil, errorx.NewWithDetails(
+		return nil, WrapWithDetails(
 			ErrConnectFailed,
-			"event/rabbitmq",
+			nil,
 			"NewBus",
 			"rabbitmq config cannot be nil",
-			nil,
 		)
 	}
 	exchange := cfg.Exchange
@@ -54,31 +52,28 @@ func NewBus(cfg *Config) (*Bus, error) {
 
 	conn, err := amqp.Dial(rabbitURL(*cfg))
 	if err != nil {
-		return nil, errorx.New(
+		return nil, Wrap(
 			ErrConnectFailed,
-			"event/rabbitmq",
-			"NewBus",
 			err,
+			"NewBus",
 		)
 	}
 	pubCh, err := conn.Channel()
 	if err != nil {
 		_ = conn.Close()
-		return nil, errorx.New(
+		return nil, Wrap(
 			ErrChannelFailed,
-			"event/rabbitmq",
-			"NewBus",
 			err,
+			"NewBus",
 		)
 	}
 	if err := pubCh.ExchangeDeclare(exchange, "topic", true, false, false, false, nil); err != nil {
 		_ = pubCh.Close()
 		_ = conn.Close()
-		return nil, errorx.New(
+		return nil, Wrap(
 			ErrExchangeDeclareFailed,
-			"event/rabbitmq",
-			"NewBus",
 			err,
+			"NewBus",
 		)
 	}
 	return &Bus{
@@ -102,65 +97,59 @@ func rabbitURL(cfg Config) string {
 // 同一主题当前只允许一个订阅者。
 func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscription, error) {
 	if handler == nil {
-		return nil, errorx.NewWithDetails(
+		return nil, WrapWithDetails(
 			ErrConsumeFailed,
-			"event/rabbitmq",
+			nil,
 			"Subscribe",
 			"handler is nil",
-			nil,
 		)
 	}
 
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return nil, errorx.New(
+		return nil, Wrap(
 			ErrClosed,
-			"event/rabbitmq",
-			"Subscribe",
 			nil,
+			"Subscribe",
 		)
 	}
 	if _, dup := b.subs[topic]; dup {
 		b.mu.Unlock()
-		return nil, errorx.NewWithDetails(
+		return nil, WrapWithDetails(
 			ErrConsumeFailed,
-			"event/rabbitmq",
+			nil,
 			"Subscribe",
 			fmt.Sprintf("topic %q already subscribed", topic),
-			nil,
 		)
 	}
 	b.mu.Unlock()
 
 	ch, err := b.conn.Channel()
 	if err != nil {
-		return nil, errorx.New(
+		return nil, Wrap(
 			ErrChannelFailed,
-			"event/rabbitmq",
-			"Subscribe",
 			err,
+			"Subscribe",
 		)
 	}
 	q, err := ch.QueueDeclare("", false, true, true, false, nil)
 	if err != nil {
 		_ = ch.Close()
-		return nil, errorx.NewWithDetails(
+		return nil, WrapWithDetails(
 			ErrQueueDeclareFailed,
-			"event/rabbitmq",
+			nil,
 			"Subscribe",
 			fmt.Sprintf("declare queue for topic %q failed", topic),
-			err,
 		)
 	}
 	if err := ch.QueueBind(q.Name, topic, b.exchange, false, nil); err != nil {
 		_ = ch.Close()
-		return nil, errorx.NewWithDetails(
+		return nil, WrapWithDetails(
 			ErrQueueBindFailed,
-			"event/rabbitmq",
+			nil,
 			"Subscribe",
 			fmt.Sprintf("bind queue %q to topic %q failed", q.Name, topic),
-			err,
 		)
 	}
 
@@ -170,11 +159,10 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 	if b.closed {
 		b.mu.Unlock()
 		_ = ch.Close()
-		return nil, errorx.New(
+		return nil, Wrap(
 			ErrClosed,
-			"event/rabbitmq",
-			"Subscribe",
 			nil,
+			"Subscribe",
 		)
 	}
 	b.subs[topic] = sub
@@ -230,11 +218,10 @@ func (b *Bus) Publish(ctx context.Context, topic string, payload []byte) error {
 	closed := b.closed
 	b.mu.Unlock()
 	if closed {
-		return errorx.New(
+		return Wrap(
 			ErrClosed,
-			"event/rabbitmq",
-			"Publish",
 			nil,
+			"Publish",
 		)
 	}
 
@@ -248,12 +235,11 @@ func (b *Bus) Publish(ctx context.Context, topic string, payload []byte) error {
 		false,
 		amqp.Publishing{Body: payload},
 	); err != nil {
-		return errorx.NewWithDetails(
+		return WrapWithDetails(
 			ErrPublishFailed,
-			"event/rabbitmq",
+			nil,
 			"Publish",
 			fmt.Sprintf("publish topic %q failed", topic),
-			err,
 		)
 	}
 	return nil
@@ -279,11 +265,10 @@ func (b *Bus) Shutdown(ctx context.Context) error {
 	}
 	_ = b.pubCh.Close()
 	if err := b.conn.Close(); err != nil {
-		return errorx.New(
+		return Wrap(
 			ErrClosed,
-			"event/rabbitmq",
+			nil,
 			"Shutdown",
-			err,
 		)
 	}
 	return nil

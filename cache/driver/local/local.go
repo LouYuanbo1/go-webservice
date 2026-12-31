@@ -3,13 +3,17 @@ package local
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"log"
 	"time"
 
 	"github.com/LouYuanbo1/go-webservice/cache"
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"github.com/LouYuanbo1/go-webservice/singleflightx"
 	"github.com/coocood/freecache"
+)
+
+var (
+	ErrInit = errors.New("cache:local cache init error")
 )
 
 var _ cache.Cache = (*LocalCache)(nil)
@@ -21,13 +25,7 @@ type LocalCache struct {
 
 func initLocalCache(config *Config) (*freecache.Cache, error) {
 	if config == nil {
-		return nil, errorx.NewWithDetails(
-			cache.ErrInit,
-			"cache",
-			"initLocalCache",
-			"local cache config is nil",
-			nil,
-		)
+		return nil, ErrInit
 	}
 	localCache := freecache.NewCache(config.CacheSize)
 	// 返回FreeCache缓存
@@ -57,21 +55,11 @@ func (lc *LocalCache) Set(ctx context.Context, key string, val any, ttl time.Dur
 	byteKey := []byte(key)
 	byteVal, err := json.Marshal(val)
 	if err != nil {
-		return errorx.New(
-			cache.ErrJsonMarshal,
-			"cache",
-			"Set",
-			nil,
-		)
+		return cache.ErrJsonMarshal
 	}
 	err = lc.local.Set(byteKey, byteVal, int(ttl))
 	if err != nil {
-		return errorx.New(
-			cache.ErrSet,
-			"cache",
-			"Set",
-			nil,
-		)
+		return cache.ErrSet
 	}
 	return nil
 }
@@ -80,39 +68,14 @@ func (lc *LocalCache) Get(ctx context.Context, key string, val any) error {
 	byteKey := []byte(key)
 	jsonValue, err := lc.local.Get(byteKey)
 	if err != nil {
-		return errorx.New(
-			cache.ErrGet,
-			"cache",
-			"Get",
-			nil,
-		)
+		return cache.ErrGet
 	}
 	err = json.Unmarshal(jsonValue, val)
 	if err != nil {
-		return errorx.New(
-			cache.ErrJsonUnmarshal,
-			"cache",
-			"Get",
-			nil,
-		)
+		return cache.ErrJsonUnmarshal
 	}
 	return nil
 }
-
-/*
-func (lc *localCache) Take(ctx context.Context, val any, key string, query func(val any) error, ttl time.Duration) error {
-	err := lc.Get(ctx, key, val)
-	if err != nil {
-		if err := query(val); err != nil {
-			return err
-		}
-		if err := lc.Set(ctx, key, val, ttl); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-*/
 
 func (lc *LocalCache) Take(ctx context.Context, key string, val any, query func(val any) error, ttl time.Duration) error {
 	// 使用 singleflight 保护整个回源过程

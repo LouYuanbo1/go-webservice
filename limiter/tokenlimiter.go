@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"github.com/redis/go-redis/v9"
 	rater "golang.org/x/time/rate"
 )
@@ -91,7 +90,7 @@ func (lim *TokenLimiter) reserveN(ctx context.Context, now time.Time, n int) boo
 	if errors.Is(err, redis.Nil) {
 		return false
 	}
-	if errorx.In(err, context.DeadlineExceeded, context.Canceled) {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		log.Printf("fail to use rate limiter: %s\n", err)
 		return false
 	}
