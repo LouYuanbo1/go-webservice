@@ -1,10 +1,32 @@
 package redis
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/LouYuanbo1/go-webservice/errorx"
+)
+
+const (
+	PkgName = "redis"
+)
+
+var errf = errorx.NewFactory(PkgName)
 
 var (
-	ErrConnectFailed   = errors.New("event/redis: connect failed")
-	ErrSubscribeFailed = errors.New("event/redis: subscribe failed")
-	ErrPublishFailed   = errors.New("event/redis: publish failed")
-	ErrClosed          = errors.New("event/redis: bus closed")
+	ErrConnectFailed   = errors.New("connect failed")
+	ErrSubscribeFailed = errors.New("subscribe failed")
+	ErrPublishFailed   = errors.New("publish failed")
+	ErrClosed          = errors.New("bus closed")
 )
+
+func NewError(kind error, op string) error {
+	return errf.New(kind, op)
+}
+
+func Wrap(kind, cause error, op string) error {
+	return errf.Wrap(kind, cause, op)
+}
+
+func WrapWithDetails(kind, cause error, op, details string) error {
+	return errf.WrapWithDetails(kind, cause, op, details)
+}

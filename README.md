@@ -1,5 +1,7 @@
 # Go WebService 封装库
 
+中文 | [English](README.en.md) | [Русский](README.ru.md)
+
 这是一个功能丰富的 Go 语言封装库，为 Web 服务开发提供了多种实用工具组件。该库利用 Go 1.27 的泛型方法特性进行了深度重构，提供更加优雅和类型安全的 API。旨在简化常见的 Web 开发任务，提高开发效率和代码质量。
 
 ## 📁 组件结构
@@ -9,18 +11,16 @@
 | 组件 | 目录 | 功能描述 |
 |------|------|----------|
 | **antx** | `db/antx` | ant ORM 的熔断保护中间件（基于 ant 原生 Interceptor） |
-| **antc** | `cachedb/antc` | ant ORM 整库缓存层（跨表操作 + 事务透传） |
+| **antc** | `dbcache/antc` | ant ORM 整库缓存层（跨表操作 + 事务透传） |
 | **breaker** | `breaker/` | Google SRE 自适应熔断器，支持降级函数 |
 | **cache** | `cache/` | 统一缓存接口与泛型封装，支持本地缓存和 Redis 缓存 |
-| **cachedb** | `cachedb/` | 缓存层公共配置（TTL、安全间隙、TTL 选项） |
-| **elasticsearchx** | `elasticsearchx/` | Elasticsearch 操作封装 |
+| **dbcache** | `dbcache/` | 缓存层公共配置（TTL、安全间隙、TTL 选项） |
 | **errorx** | `errorx/` | 错误处理工具 |
 | **event** | `event/` | 泛型事件总线（本地/分布式驱动：Local、Redis、RabbitMQ） |
-| **gormc** | `cachedb/gormc` | GORM 缓存连接（Cache-Aside 模式） |
+| **gormc** | `dbcache/gormc` | GORM 缓存连接（Cache-Aside 模式） |
 | **gormx** | `db/gormx` | GORM ORM 框架的增强封装（熔断 + 泛型 + Trace） |
 | **limiter** | `limiter/` | 基于 Redis 的令牌桶限流器，支持本地降级 |
 | **monitor** | `monitor/` | Prometheus 指标监控中间件 |
-| **rabbitmq** | `rabbitmq/` | RabbitMQ 生产者和消费者封装 |
 | **singleflightx** | `singleflightx/` | 单飞工具，避免缓存击穿 |
 | **trace** | `trace/` | OpenTelemetry Trace 链路追踪 |
 
@@ -34,9 +34,9 @@ go get github.com/LouYuanbo1/go-webservice
 
 ## 📦 组件详情
 
-### 1. cachedb
+### 1. dbcache
 
-**功能**：缓存层的公共配置封装，供 `cachedb/antc` 与 `cachedb/gormc` 共用。包括默认 TTL、二级缓存的"索引缓存与主键缓存安全间隙"以及 TTL 选项。
+**功能**：缓存层的公共配置封装，供 `dbcache/antc` 与 `dbcache/gormc` 共用。包括默认 TTL、二级缓存的"索引缓存与主键缓存安全间隙"以及 TTL 选项。
 
 **核心类型**：
 
@@ -82,7 +82,7 @@ func NewClient(cache Cache) *Client
 **核心方法**（`Client` 泛型版本）：
 - `Set[T any](ctx context.Context, key string, val T, ttl time.Duration) error` - 设置缓存
 - `Get[T any](ctx context.Context, key string, val *T) error` - 获取缓存
-- `Take[T any](ctx context.Context, key string, val *T, query func(val *T) error, ttl time.Duration) error` - 缓存穿透处理（内建 singleflight 合并回源）
+- `Take[T any](ctx context.Context, key string, val *T, query func(val *T) error, ttl time.Duration) error` - 缓存击穿处理（内建 singleflight 合并回源）
 - `Del(ctx context.Context, keys ...string) error` - 删除缓存
 - `GetRawCache() Cache` - 获取底层缓存接口
 
@@ -125,7 +125,7 @@ err = client.Set(context.Background(), "user:1", User{ID: 1, Name: "John"}, time
 var user User
 err = client.Get(context.Background(), "user:1", &user)
 
-// 使用Take方法避免缓存穿透（泛型方法）
+// 使用Take方法避免缓存击穿（泛型方法）
 var result User
 err = client.Take(context.Background(), "user:1", &result, func(val *User) error {
     // 从数据库获取数据
@@ -161,38 +161,36 @@ if err != nil {
 }
 
 // 创建Redis缓存
-cacher, err := redis.NewRedisCache(redisClient, singleflightx.NewSingleFlight())
-if err != nil {
-    panic(err)
-}
+cacher := redis.NewRedisCache(redisClient, singleflightx.NewSingleFlight())
 
 client := cache.NewClient(cacher)
 ```
 
 ### 3. antc
 
-**功能**：ant ORM 的**整库缓存层**。包住用户自定义的 DB 结构体（内嵌 `ant.Context`），查询与写入闭包可直接访问任意表，实现跨表操作与统一缓存失效。事务通过 `AntContext().Tx` 透传给 ant。
+**功能**：ant ORM 的**整库缓存层**。包住用户自定义的 DB 结构体（内嵌 `ant.Context`），查询与写入闭包可直接访问任意表，实现跨表操作与统一缓存失效。事务通过 ant 的 `Handle` 接口透传给 ant。
 
 **核心 API**：
 
 ```go
-// 约束接口：要求用户 DB 结构体实现，暴露内嵌的 *ant.Context
-type HasAntContext[T any] interface {
+// 类型参数约束：DB 必须是 *T，且实现 ant 的 Handle 接口
+// （嵌入 ant.Context 的业务结构体指针自动满足该约束）
+type DBCache[T any, DB interface {
     *T
-    AntContext() *ant.Context
-}
+    ant.Handle
+}] struct{}
 
-func NewCacheDB[T any, DB HasAntContext[T]](db DB, c *cache.Client, cfg *cachedb.Config) *CacheDB[T, DB]
+func NewDBCache[T any, DB interface { *T; ant.Handle }](db DB, c *cache.Client, cfg *dbcache.Config) *DBCache[T, DB]
 ```
 
 - `GetDB() DB` — 返回底层 `*DB`，执行未缓存的原生读写
 - `GetCache[V any](ctx, key string, val *V) error` — 直接读取缓存
-- `SetCache(ctx, key string, val any, opts ...cachedb.TTLOption) error` — 直接写入缓存
+- `SetCache(ctx, key string, val any, opts ...dbcache.TTLOption) error` — 直接写入缓存
 - `DelCache(ctx, key ...string) error` — 删除缓存
 - `Exec(ctx, exec func(ctx, db DB) error, keys ...string) error` — 写入后自动删除关联缓存（可跨任意表）
 - `ExecNoCache(ctx, exec func(ctx, db DB) error) error` — 写入但不清理缓存
-- `Query[R any](ctx, key string, query func(ctx, db DB) (*R, error), opts ...cachedb.TTLOption) (*R, error)` — 缓存优先单行查询
-- `QueryIndex[R any, ID comparable](ctx, key string, keyer func(primary ID) string, indexQuery func(ctx, db DB) (primaryKey ID, data *R, err error), primaryQuery func(ctx, db DB, primaryKey ID) (*R, error), opts ...cachedb.TTLOption) (*R, error)` — 二级缓存查询
+- `Query[R any](ctx, key string, query func(ctx, db DB) (*R, error), opts ...dbcache.TTLOption) (*R, error)` — 缓存优先单行查询
+- `QueryIndex[R any, ID comparable](ctx, key string, keyer func(primary ID) string, indexQuery func(ctx, db DB) (primaryKey ID, data *R, err error), primaryQuery func(ctx, db DB, primaryKey ID) (*R, error), opts ...dbcache.TTLOption) (*R, error)` — 二级缓存查询
 - `QueryNoCache[R any](ctx, query func(ctx, db DB) (*R, error)) (*R, error)` — 直接查库（不缓存）
 - `QueryRowsNoCache[R any](ctx, query func(ctx, db DB) ([]*R, error)) ([]*R, error)` — 直接查多行（不缓存）
 - `Transaction(ctx, fn func(tx *T) error, opts ...ant.TxOption) error` — 事务内使用 `tx` 访问数据
@@ -204,7 +202,7 @@ func NewCacheDB[T any, DB HasAntContext[T]](db DB, c *cache.Client, cfg *cachedb
 | **跨表操作** | 查询/写入闭包持有整个 DB 结构体，可访问任意 `ant.Table` |
 | **统一缓存失效** | `Exec` 一次写入可同时删除多个关联缓存 key |
 | **二级缓存** | 索引缓存 + 主键缓存 + 安全间隙，防止缓存穿透与不一致 |
-| **事务透传** | 事务经 `AntContext().Tx` 转发给 ant，提交/回滚由 ant 管理 |
+| **事务透传** | 事务经 ant 的 `Handle` 转发给 ant，提交/回滚由 ant 管理 |
 
 **使用示例**：
 
@@ -215,39 +213,38 @@ import (
 
     "github.com/LouYuanbo1/go-webservice/cache"
     "github.com/LouYuanbo1/go-webservice/cache/driver/redis"
-    "github.com/LouYuanbo1/go-webservice/cachedb"
-    "github.com/LouYuanbo1/go-webservice/cachedb/antc"
+    "github.com/LouYuanbo1/go-webservice/dbcache"
+    "github.com/LouYuanbo1/go-webservice/dbcache/antc"
     "github.com/LouYuanbo1/go-webservice/singleflightx"
     "github.com/skudra-go/ant"
     "github.com/skudra-go/ant/dialect/sqlite"
 )
 
-// 用户自定义 DB 结构体：必须实现 AntContext 方法
+// 用户自定义 DB 结构体：嵌入 ant.Context 即自动满足 ant.Handle 约束
 type AppDB struct {
     ant.Context
     Users ant.Table[User]
     Posts ant.Table[Post]
 }
 
-func (db *AppDB) AntContext() *ant.Context { return &db.Context }
-
 // 打开 ant DB
+ctx := context.Background()
 db, _ := ant.Open[AppDB](ctx, sqlite.Dialect, ":memory:")
 
 // 创建缓存客户端
-redisClient, _ := redis.Init(&redis.Config{Host: "localhost"})
-cacher, _ := redis.NewRedisCache(redisClient, singleflightx.NewSingleFlight())
+redisClient, _ := redis.Init(&redis.Config{Host: "localhost", Port: 6379})
+cacher := redis.NewRedisCache(redisClient, singleflightx.NewSingleFlight())
 cacheClient := cache.NewClient(cacher)
 
 // 创建整库缓存层
-cdb := antc.NewCacheDB[AppDB, *AppDB](db, cacheClient, &cachedb.Config{
+cdb := antc.NewDBCache[AppDB, *AppDB](db, cacheClient, &dbcache.Config{
     TTL:                                20 * time.Second,
     CacheSafeGapBetweenIndexAndPrimary: 5 * time.Second,
 })
 
 // 缓存优先查询（闭包可访问任意表）
 user, err := cdb.Query(ctx, "user:1", func(ctx context.Context, db *AppDB) (*User, error) {
-    return db.Users.First(ctx, 1) // 注意：需转换为 *User
+    return db.Users.First(ctx, 1)
 })
 
 // 写入 + 自动删缓存
@@ -270,10 +267,10 @@ err = cdb.Transaction(ctx, func(tx *AppDB) error {
 **核心方法**：
 - `GetXDB() *gormx.DB` — 返回底层 `*gormx.DB`
 - `GetCache[T any](ctx context.Context, key string, val *T) error` — 从缓存获取数据
-- `SetCache(ctx context.Context, key string, val any, opts ...cachedb.TTLOption) error` — 写入缓存（支持自定义 TTL）
+- `SetCache(ctx context.Context, key string, val any, opts ...dbcache.TTLOption) error` — 写入缓存（支持自定义 TTL）
 - `DelCache(ctx context.Context, keys ...string) error` — 删除缓存
-- `Query[T any](ctx context.Context, key string, val *T, query func(ctx context.Context, db *gormx.DB, val *T) error, opts ...cachedb.TTLOption) error` — Cache-Through 查询：缓存命中直接返回，未命中则回源 DB 并写缓存
-- `QueryIndex[T any, ID comparable](ctx context.Context, key string, val *T, keyer func(primary ID) string, indexQuery func(ctx context.Context, db *gormx.DB, val *T) (primaryKey ID, err error), primaryQuery func(ctx context.Context, db *gormx.DB, val *T, primaryKey ID) error, opts ...cachedb.TTLOption) error` — 二级缓存查询：索引缓存 → 主键缓存 → DB，解决缓存穿透
+- `Query[T any](ctx context.Context, key string, val *T, query func(ctx context.Context, db *gormx.DB, val *T) error, opts ...dbcache.TTLOption) error` — Cache-Through 查询：缓存命中直接返回，未命中则回源 DB 并写缓存
+- `QueryIndex[T any, ID comparable](ctx context.Context, key string, val *T, keyer func(primary ID) string, indexQuery func(ctx context.Context, db *gormx.DB, val *T) (primaryKey ID, err error), primaryQuery func(ctx context.Context, db *gormx.DB, val *T, primaryKey ID) error, opts ...dbcache.TTLOption) error` — 二级缓存查询：索引缓存 → 主键缓存 → DB，解决缓存穿透
 - `Exec(ctx context.Context, exec func(ctx context.Context, db *gormx.DB) error, keys ...string) error` — 执行 DB 写操作并自动删除关联缓存 key
 - `ExecNoCache(ctx context.Context, exec func(ctx context.Context, db *gormx.DB) error) error` — 执行 DB 操作，不涉及缓存
 - `QueryNoCache[T any](ctx context.Context, val *T, query func(ctx context.Context, db *gormx.DB, val *T) error) error` — 绕过缓存直接查 DB（单条）
@@ -296,19 +293,19 @@ import (
 
     "github.com/LouYuanbo1/go-webservice/cache"
     "github.com/LouYuanbo1/go-webservice/cache/driver/redis"
-    "github.com/LouYuanbo1/go-webservice/cachedb"
-    "github.com/LouYuanbo1/go-webservice/cachedb/gormc"
+    "github.com/LouYuanbo1/go-webservice/dbcache"
+    "github.com/LouYuanbo1/go-webservice/dbcache/gormc"
     "github.com/LouYuanbo1/go-webservice/db/gormx"
     "github.com/LouYuanbo1/go-webservice/singleflightx"
 )
 
 // 创建缓存客户端
-redisClient, _ := redis.Init(&redis.Config{Host: "localhost"})
-cacher, _ := redis.NewRedisCache(redisClient, singleflightx.NewSingleFlight())
+redisClient, _ := redis.Init(&redis.Config{Host: "localhost", Port: 6379})
+cacher := redis.NewRedisCache(redisClient, singleflightx.NewSingleFlight())
 cacheClient := cache.NewClient(cacher)
 
 // 创建缓存数据库（gormx.DB 包住 *gorm.DB）
-cacheDB := gormc.NewCacheDB(gormx.NewDB(db), cacheClient, &cachedb.Config{
+cacheDB := gormc.NewDBCache(gormx.NewDB(db), cacheClient, &dbcache.Config{
     TTL:                                20 * time.Second,
     CacheSafeGapBetweenIndexAndPrimary: 5 * time.Second,
 })
@@ -346,14 +343,16 @@ err = cacheDB.QueryIndex(context.Background(),
 // 事务
 err = cacheDB.Transaction(context.Background(), func(tx *gormx.Executor) error {
     var u User
-    tx.First(ctx, &u, 1)
-    return tx.Model(&User{}).Where("id = ?", u.ID).Update(ctx, "age", 100)
+    if err := tx.First(context.Background(), &u, 1); err != nil {
+        return err
+    }
+    return tx.Model(&User{}).Where("id = ?", u.ID).Update(context.Background(), "age", 100)
 })
 ```
 
 ### 5. gormx
 
-**功能**：GORM 的增强封装，在原生 GORM 链式 API 基础上叠加**熔断器保护**、**泛型类型安全**与 **OpenTelemetry Trace**。方法签名与 GORM 保持一致，学习成本极低。
+**功能**：GORM 的增强封装，在原生 GORM 链式 API 基础上叠加**熔断器保护**、**泛型类型安全**与 **OpenTelemetry Trace**。API 风格与 GORM 保持一致，学习成本极低。
 
 **架构设计**：
 
@@ -366,7 +365,7 @@ DB {
 ```
 
 - **链式方法**（`Build`, `Model`, `Table`, `Raw`, `Clauses`, `Select`, `Where`, `StructFilter`, `MapFilter`, `Order`, `OrderByColumn`, `OrderBy`, `Joins`, `InnerJoins`, `Limit`, `Offset`, `Unscoped`, `Omit`, `Group`, `Having`）——返回新 `*DB`，行为与 GORM 一致。
-- **终结方法**（`Exec`, `Create`, `CreateInBatches`, `First`, `Find`, `FindInBatches`, `Count`, `Update`, `Updates`, `UpdatesByStruct`, `UpdatesByMap`, `Delete`, `DeleteByStruct`, `DeleteByMap`, `Save`, `Pluck`, `Scan`）——执行实际 SQL，结果经熔断器 `DoWithAcceptable` 包裹。
+- **终结方法**（`Exec`, `Create`, `CreateInBatches`, `First`, `Find`, `FindInBatches`, `Count`, `Update`, `Updates`, `UpdatesByStruct`, `UpdatesByMap`, `Delete`, `DeleteByStruct`, `DeleteByMap`, `Pluck`, `Scan`）——执行实际 SQL，结果经熔断器 `DoWithAcceptable` 包裹。
 - **事务** `Transaction(ctx, fn func(tx *Executor) error)` ——开启事务，回调接收 `*Executor`。
 
 **三大亮点**：
@@ -390,6 +389,7 @@ import (
 
     "github.com/LouYuanbo1/go-webservice/breaker"
     "github.com/LouYuanbo1/go-webservice/db/gormx"
+    "github.com/LouYuanbo1/go-webservice/errorx"
     "gorm.io/gorm"
 )
 
@@ -422,12 +422,14 @@ err = xdb.Model(&User{}).Where("age > ?", 18).Count(context.Background(), &count
 // 事务
 err = xdb.Transaction(context.Background(), func(tx *gormx.Executor) error {
     var u User
-    tx.First(ctx, &u, 1)
-    return tx.Model(&User{}).Where("id = ?", u.ID).Update(ctx, "age", 100)
+    if err := tx.First(context.Background(), &u, 1); err != nil {
+        return err
+    }
+    return tx.Model(&User{}).Where("id = ?", u.ID).Update(context.Background(), "age", 100)
 })
 
 // 2. 接入自定义熔断器
-customBreaker := breaker.NewBreaker(
+customBreaker := breaker.NewGoogleBreaker(
     breaker.WithName("db-breaker"),
     breaker.WithProtection(100),
     breaker.WithK(2),
@@ -437,7 +439,7 @@ customBreaker := breaker.NewBreaker(
 xdb = gormx.NewDB(db,
     gormx.WithBreaker(customBreaker),
     gormx.WithAcceptable(func(err error) bool {
-        return errorx.In(err, gorm.ErrRecordNotFound, gorm.ErrInvalidTransaction)
+        return errorx.IsAny(err, gorm.ErrRecordNotFound, gorm.ErrInvalidTransaction)
     }),
 )
 
@@ -482,10 +484,11 @@ type AppDB struct {
 }
 
 // 1. 基础用法：零配置，使用默认熔断器
+ctx := context.Background()
 db, _ := ant.Open[AppDB](ctx, sqlite.Dialect, dsn, antx.WithBreaker())
 
 // 2. 接入自建熔断器
-brk := breaker.NewBreaker(
+brk := breaker.NewGoogleBreaker(
     breaker.WithName("ant-db-breaker"),
     breaker.WithProtection(100),
     breaker.WithK(2),
@@ -509,8 +512,9 @@ user, err := db.Users.First(ctx)
    ▼
 Bus 接口（字节负载传输层）
    ├── event/driver/redis    （Redis Pub/Sub，发布即丢弃）
-   ├── event/driver/rabbitmq （RabbitMQ topic 交换机，消息持久化）
-   └── localbus.LocalBus     （进程内直派结构体，无序列化）
+   └── event/driver/rabbitmq （RabbitMQ topic 交换机，独占临时队列）
+
+LocalBus（进程内直派结构体，无序列化，不实现 Bus 接口）
 ```
 
 **核心接口**：
@@ -544,7 +548,7 @@ type Subscription interface {
 
 **分布式驱动**：
 - `event/driver/redis.NewBus(&redis.Config{Host, Port, Password, DB})` — 基于 Redis Pub/Sub，消息发布即丢弃，支持多订阅者并发投递
-- `event/driver/rabbitmq.NewBus(&rabbitmq.Config{Username, Password, Host, Port, VHost, Exchange})` — 基于 RabbitMQ topic 交换机，Exchange 默认 `event.bus`，每条订阅独占临时队列并自动删除
+- `event/driver/rabbitmq.NewBus(&rabbitmq.Config{Username, Password, Host, Port, VHost, Exchange})` — 基于 RabbitMQ topic 交换机，Exchange 默认 `event.bus`，每条订阅独占临时队列并自动删除（非持久化队列）；同一主题同时只允许一个订阅者；handler 返回错误时消息重新入队
 
 **使用示例**：
 
@@ -588,7 +592,7 @@ err = tb.Publish(context.Background(), OrderCreated{OrderID: 1, UserID: 42})
 **进程内本地总线示例**：
 
 ```go
-bus := event.NewLocalBus() // 或 event.LocalBus 作为独立的进程内总线
+bus := event.NewLocalBus() // 进程内事件总线，直接派发结构体
 
 unsub := bus.Subscribe(func(ctx context.Context, e OrderCreated) error {
     // 进程内直接接收结构体，无序列化
@@ -603,7 +607,7 @@ err := bus.Publish(context.Background(), OrderCreated{OrderID: 2, UserID: 7})
 **功能**：OpenTelemetry Trace 链路追踪。提供 `TracerProvider` 初始化与从 Context 恢复 Tracer 的辅助方法，`gormx` 已内建自动埋点。
 
 **核心 API**：
-- `NewTracerProvider() (*sdkTrace.TracerProvider, error)` — 创建 stdout 导出的 TracerProvider（批量导出、1s 抽片、全部采样）并注册为全局 Provider
+- `NewTracerProvider() (*sdkTrace.TracerProvider, error)` — 创建 stdout 导出的 TracerProvider（批量导出、1s 批量超时、全部采样）并注册为全局 Provider
 - `TracerFromContext(ctx context.Context) oteltrace.Tracer` — 从 Context 中的 Span 恢复对应 Provider 的 Tracer（无有效 Span 时回退全局 Tracer）
 - `TraceName = "go-webservice"` — 库默认 Tracer 名称
 
@@ -631,149 +635,65 @@ defer span.End()
 // 说明：db/gormx 的每条 SQL 操作也会自动创建 gormx.* 的 span
 ```
 
-### 9. elasticsearchx
-
-**功能**：Elasticsearch 操作封装，提供文档 CRUD、批量操作、索引管理等功能。使用 Go 1.27 泛型方法重构，支持 `PointerDocument` 接口约束。
-
-**核心接口**（泛型版本）：
-- `CreateIndex[T any, PT PointerDocument[T]](ctx context.Context, doc PT) error` - 创建索引
-- `GetIndices(ctx context.Context) (map[string]string, error)` - 获取索引及文档数统计
-- `DeleteIndex[T any, PT PointerDocument[T]](ctx context.Context, doc PT) error` - 删除索引
-- `IndexDoc[T any, PT PointerDocument[T]](ctx context.Context, doc PT) error` - 索引文档
-- `BulkIndexDocs[T any, PT PointerDocument[T]](ctx context.Context, docs []PT, cfg esutil.BulkIndexerConfig, stats bool) error` - 批量索引文档
-- `GetDoc[T any, PT PointerDocument[T]](ctx context.Context, id string) (PT, error)` - 获取文档
-- `FindDocsByPages[T any, PT PointerDocument[T]](ctx context.Context, page, size int) (*[]T, error)` - 分页查询文档
-- `CountDocs[T any, PT PointerDocument[T]](ctx context.Context) (int64, error)` - 统计文档数
-- `UpdateDoc[T any, PT PointerDocument[T]](ctx context.Context, doc PT) error` - 更新文档
-- `DeleteDoc[T any, PT PointerDocument[T]](ctx context.Context, doc PT) error` - 删除文档
-- `BulkDeleteDocs[T any, PT PointerDocument[T]](ctx context.Context, ids []string, cfg esutil.BulkIndexerConfig, stats bool) error` - 批量删除文档
-
-**模型约束**：
-
-```go
-type Document interface {
-    Index() string
-    GetStringID() string
-    GetTypeMapping() *types.TypeMapping
-}
-
-type PointerDocument[T any] interface {
-    *T
-    Document
-}
-```
-
-**特点**：
-- Go 1.27 泛型方法支持，类型安全的 API
-- 批量操作支持，可配置统计信息
-- 索引管理（创建/获取/删除）
-- 详细的错误处理和日志记录
-- 支持 `PointerDocument` 接口约束
-
-**使用示例**：
-
-```go
-import (
-    "context"
-    "github.com/LouYuanbo1/go-webservice/elasticsearchx"
-    "github.com/elastic/go-elasticsearch/v9"
-    "github.com/elastic/go-elasticsearch/v9/esutil"
-)
-
-type Product struct {
-    ID    string  `json:"id"`
-    Name  string  `json:"name"`
-    Price float64 `json:"price"`
-}
-
-func (p *Product) Index() string {
-    return "products"
-}
-
-func (p *Product) GetStringID() string {
-    return p.ID
-}
-
-func (p *Product) GetTypeMapping() *types.TypeMapping {
-    return map[string]any{
-        "properties": map[string]any{
-            "name": map[string]any{
-                "type": "text",
-            },
-            "price": map[string]any{
-                "type": "float",
-            },
-        },
-    }
-}
-
-// 创建Elasticsearch客户端
-client, _ := elasticsearch.NewTypedClient(elasticsearch.Config{
-    Addresses: []string{"http://localhost:9200"},
-})
-
-// 创建ElasticsearchX实例
-es := elasticsearchx.NewElasticsearchX(client)
-
-// 创建索引
-doc := &Product{ID: "1", Name: "Product 1", Price: 100.0}
-es.CreateIndex(context.Background(), doc)
-
-// 索引文档
-es.IndexDoc(context.Background(), doc)
-
-// 批量索引文档
-docs := []*Product{
-    {ID: "2", Name: "Product 2", Price: 200.0},
-    {ID: "3", Name: "Product 3", Price: 300.0},
-}
-es.BulkIndexDocs(context.Background(), docs, esutil.BulkIndexerConfig{}, true)
-
-// 查询文档
-result, err := es.GetDoc[Product](context.Background(), "1")
-
-// 分页查询
-docs, err := es.FindDocsByPages[Product](context.Background(), 1, 10)
-```
-
-### 10. errorx
+### 9. errorx
 
 **功能**：提供统一的错误处理机制，增强错误信息的可读性和可追踪性。
 
-**核心功能**：
-- 携带包/操作/详细信息/原始错误的上下文错误类型
-- `New(err, pkg, op string, cause error) error` - 创建带上下文的错误
-- `NewWithDetails(err, pkg, op, details string, cause error) error` - 创建带详细信息的错误
-- `Is(err, target error) bool` - 错误链判定
-- `In(err error, errs ...error) bool` - 错误是否属于给定集合之一
-- 通过 `errors.Is` / `errors.As` 与标准库无缝衔接（支持 `Unwrap`）
+**核心类型**：
+
+```go
+// Error 携带上下文信息的错误类型
+type Error struct {
+    PkgName string // 包名
+    Kind    error  // 预定义的错误类型（sentinel error）
+    Op      string // 操作名称
+    Details string // 详细信息
+    Cause   error  // 原始错误（支持 Unwrap）
+}
+```
+
+**核心函数**：
+- `New(pkgName string, kind error, op string) error` — 创建带上下文的错误
+- `Wrap(pkgName string, kind, cause error, op string) error` — 创建带原始错误（cause）的错误
+- `WrapWithDetails(pkgName string, kind, cause error, op, details string) error` — 创建带原始错误和详细信息的错误
+- `IsAny(err error, errs ...error) bool` — 错误链判定（错误是否属于给定集合之一）
+- 通过 `errors.Is` / `errors.As` 与标准库无缝衔接（实现了 `Unwrap` 与 `Is`）
+- `Factory`：通过 `NewFactory(pkg string)` 绑定包名，生成 `New(kind, op)`、`Wrap(kind, cause, op)`、`WrapWithDetails(kind, cause, op, details)` 方法
 
 **使用示例**：
 
 ```go
 import (
+    "errors"
+
     "github.com/LouYuanbo1/go-webservice/errorx"
+    "gorm.io/gorm"
 )
+
+// 预定义错误类型
+var ErrInternal = errors.New("internal error")
 
 // 创建错误
-err := errorx.New(
-    errorx.ErrInternal,
-    "service",
-    "Method",
-    nil,
-)
+err := errorx.New("service", ErrInternal, "Method")
 
-// 创建带详细信息的错误
-err = errorx.NewWithDetails(
-    errorx.ErrInternal,
-    "service",
-    "Method",
-    "详细错误信息",
-    nil,
-)
+// 包装原始错误
+err = errorx.Wrap("service", ErrInternal, cause, "Method")
+
+// 包装原始错误并附加详细信息
+err = errorx.WrapWithDetails("service", ErrInternal, cause, "Method", "详细错误信息")
+
+// Factory：绑定包名，适合业务包封装
+factory := errorx.NewFactory("service")
+err = factory.New(ErrInternal, "Method")
+err = factory.Wrap(ErrInternal, cause, "Method")
+
+// 错误判定
+if errorx.IsAny(err, ErrInternal, gorm.ErrRecordNotFound) {
+    // ...
+}
 ```
 
-### 11. singleflightx
+### 10. singleflightx
 
 **功能**：提供单飞功能，避免缓存击穿。支持泛型版本，提供类型安全的并发请求合并。
 
@@ -841,7 +761,7 @@ result, fresh, err := sf.DoEx("user:1", func() (User, error) {
 // fresh 表示结果是否是新计算的
 ```
 
-### 12. breaker
+### 11. breaker
 
 **功能**：实现 Google SRE 自适应熔断器模式，用于保护服务免受级联故障影响。
 
@@ -854,7 +774,8 @@ result, fresh, err := sf.DoEx("user:1", func() (User, error) {
 - `GetMetrics() (total, accepts int64, rate float64)` - 获取当前窗口指标
 - `Reset()` - 手动重置熔断器
 
-**配置选项**：
+**构造函数与配置选项**：
+- `NewGoogleBreaker(opts ...Option) *GoogleBreaker` — 创建 Google SRE 自适应熔断器
 - `WithK(k float64)` - Google SRE 算法的 K 值（默认 1.5，越大越敏感）
 - `WithProtection(p int)` - 保护请求数（默认 5，确保至少放行这么多请求）
 - `WithWindow(d time.Duration)` - 滑动窗口时长（默认 10s）
@@ -874,11 +795,14 @@ result, fresh, err := sf.DoEx("user:1", func() (User, error) {
 ```go
 import (
     "context"
+    "log"
+    "time"
+
     "github.com/LouYuanbo1/go-webservice/breaker"
 )
 
 // 创建熔断器
-b := breaker.NewBreaker(
+b := breaker.NewGoogleBreaker(
     breaker.WithName("service-breaker"),
     breaker.WithProtection(100),
     breaker.WithK(2),
@@ -896,7 +820,7 @@ err := b.Do(context.Background(), func(ctx context.Context) error {
 })
 
 // 执行请求并支持降级
-err := b.DoWithFallback(context.Background(), func(ctx context.Context) error {
+err = b.DoWithFallback(context.Background(), func(ctx context.Context) error {
     return callExternalService(ctx)
 }, func(err error) error {
     // 降级逻辑
@@ -904,7 +828,7 @@ err := b.DoWithFallback(context.Background(), func(ctx context.Context) error {
 })
 ```
 
-### 13. limiter
+### 12. limiter
 
 **功能**：基于 Redis 的令牌桶限流器，支持本地降级策略。
 
@@ -923,6 +847,8 @@ err := b.DoWithFallback(context.Background(), func(ctx context.Context) error {
 ```go
 import (
     "context"
+    "net/http"
+
     "github.com/LouYuanbo1/go-webservice/limiter"
     "github.com/redis/go-redis/v9"
 )
@@ -949,10 +875,11 @@ if lim.Allow(context.Background()) {
 
 ```go
 import (
-    "context"
+    "net/http"
+
+    "github.com/gin-gonic/gin"
     "github.com/LouYuanbo1/go-webservice/limiter"
     "github.com/redis/go-redis/v9"
-    "github.com/gin-gonic/gin"
 )
 
 func TokenLimiterMiddleware(limiter *limiter.TokenLimiter) gin.HandlerFunc {
@@ -982,7 +909,7 @@ r.GET("/", TokenLimiterMiddleware(lim), func(c *gin.Context) {
 })
 ```
 
-### 14. monitor
+### 13. monitor
 
 **功能**：Prometheus 指标监控中间件，用于收集 HTTP 请求指标。
 
@@ -993,7 +920,7 @@ r.GET("/", TokenLimiterMiddleware(lim), func(c *gin.Context) {
 - `AddCustomCallback(callback func(*RequestMetrics))` - 添加自定义回调
 
 **配置**：
-- `MetricsConfig{Namespace, Subsystem string, CustomCollectors []prometheus.Collector}` - 命名空间、子系统、自定义指标收集器
+- `MetricsConfig{Namespace, Subsystem string, CustomCollectors []prometheus.Collector}` - 命名空间、子系统、自定义指标收集器（传入 CustomCollectors 时不再自动注册默认的两个指标）
 - `RequestMetrics{Path string, Status string, Duration float64, StatusCode int}` - 回调载荷
 
 **收集的指标**：
@@ -1010,10 +937,12 @@ r.GET("/", TokenLimiterMiddleware(lim), func(c *gin.Context) {
 
 ```go
 import (
+    "log"
+    "net/http"
+
     "github.com/LouYuanbo1/go-webservice/monitor"
     "github.com/prometheus/client_golang/prometheus"
     "github.com/prometheus/client_golang/prometheus/promhttp"
-    "net/http"
 )
 
 // 创建监控中间件
@@ -1039,9 +968,12 @@ http.Handle("/api", mw.Handler(http.HandlerFunc(apiHandler)))
 
 ```go
 import (
-    "context"
-    "github.com/prometheus/client_golang/prometheus"
+    "net/http"
+    "time"
+
+    "github.com/LouYuanbo1/go-webservice/monitor"
     "github.com/gin-gonic/gin"
+    "github.com/prometheus/client_golang/prometheus"
 )
 
 func GinMetricsMiddleware(mw *monitor.MetricsMiddleware) gin.HandlerFunc {
@@ -1072,111 +1004,28 @@ r.GET("/", GinMetricsMiddleware(mw), func(c *gin.Context) {
 })
 ```
 
-### 15. rabbitmq
-
-**功能**：RabbitMQ 生产者和消费者封装，提供简洁的消息发布和订阅接口。适用于传统队列场景；如果你需要基于 RabbitMQ 的泛型事件总线，请使用 **[event](#7-event)** 组件的 `event/driver/rabbitmq` 驱动。
-
-**核心接口（Producer）**：
-- `Produce(exchange string, routeKey string, msg []byte) error` - 发送消息
-
-**核心接口（Consumer）**：
-- `Start()` - 启动消费者
-- `Stop()` - 停止消费者
-
-**配置选项**：
-- `RabbitConfig` - RabbitMQ 连接配置（Username/Password/Host/Port/VHost）
-- `RabbitProducerConfig` - 生产者配置（含 ContentType）
-- `RabbitConsumerConfig` - 消费者配置（含 ListenerQueues、ConsumerConfig）
-- 额外的 `QueueConfig`、`ExchangeConfig`、`BindConfig` 用于管理端声明队列/交换机/绑定（见 `rabbitmq/admin.go`）
-
-**特点**：
-- 支持自动确认和手动确认模式
-- 支持多个监听队列（ListenerQueues）
-- 完善的错误处理和日志记录
-- 支持恐慌恢复和消息重入队列
-
-**使用示例（生产者）**：
-
-```go
-import (
-    "github.com/LouYuanbo1/go-webservice/rabbitmq"
-)
-
-// 创建生产者
-producer, err := rabbitmq.NewProducer(rabbitmq.RabbitProducerConfig{
-    RabbitConfig: rabbitmq.RabbitConfig{
-        Username: "guest",
-        Password: "guest",
-        Host:     "localhost",
-        Port:     5672,
-        VHost:    "/",
-    },
-    ContentType: "application/json",
-})
-
-// 发送消息
-err = producer.Produce("exchange-name", "route-key", []byte(`{"message": "hello"}`))
-```
-
-**使用示例（消费者）**：
-
-```go
-import (
-    "github.com/LouYuanbo1/go-webservice/rabbitmq"
-)
-
-// 消息处理函数
-handler := func(msg []byte) error {
-    // 处理消息
-    log.Printf("Received: %s", string(msg))
-    return nil
-}
-
-// 创建消费者
-consumer, err := rabbitmq.NewConsumer(rabbitmq.RabbitConsumerConfig{
-    RabbitConfig: rabbitmq.RabbitConfig{
-        Username: "guest",
-        Password: "guest",
-        Host:     "localhost",
-        Port:     5672,
-        VHost:    "/",
-    },
-    ListenerQueues: []rabbitmq.ConsumerConfig{
-        {
-            Name:    "queue-name",
-            AutoAck: false, // 手动确认
-        },
-    },
-}, handler)
-
-// 启动消费者
-consumer.Start()
-
-// 停止消费者（通常在应用关闭时调用）
-// consumer.Stop()
-```
-
 ## 🛠️ 技术栈
 
 | 依赖 | 用途 |
 |------|------|
-| github.com/skudra-go/ant | ant ORM（配合 db/antx、cachedb/antc 使用） |
+| github.com/skudra-go/ant | ant ORM（配合 db/antx、dbcache/antc 使用） |
 | github.com/coocood/freecache | 本地缓存实现 |
 | github.com/redis/go-redis/v9 | Redis 客户端 |
-| github.com/elastic/go-elasticsearch/v9 | Elasticsearch 客户端 |
 | gorm.io/gorm | ORM 框架 |
-| github.com/rabbitmq/amqp091-go | RabbitMQ 客户端 |
+| github.com/rabbitmq/amqp091-go | RabbitMQ 客户端（event/driver/rabbitmq 事件总线驱动） |
 | go.opentelemetry.io/otel | OpenTelemetry 链路追踪（trace、gormx） |
 | golang.org/x/time | 本地限流器实现（limiter 降级） |
 | github.com/prometheus/client_golang | Prometheus 指标收集（monitor） |
-| github.com/LouYuanbo1/go-burn | 日志库 |
+| github.com/coder/websocket | WebSocket 广播示例（monitor/parser/ws） |
+| github.com/gin-gonic/gin | Gin 适配示例（limiter、monitor） |
+| github.com/LouYuanbo1/go-burn | 日志库（示例中使用） |
 
 ## ✨ 亮点特性
 
 1. **Go 1.27 泛型方法**：利用 Go 1.27 引入的泛型方法特性进行深度重构，提供更加优雅和类型安全的 API
 2. **模块化设计**：各组件独立封装，可单独使用
 3. **二级缓存策略**：索引缓存 + 主键缓存 + 安全间隙，兼顾性能与一致性
-4. **全链路熔断保护**：从 GORM（gormx）、ant ORM（antx）到 Redis（cache 驱动）、缓存层，均内置 Google SRE 熔断器，防止雪崩
+4. **全链路熔断保护**：GORM（gormx）、ant ORM（antx）与 Redis 缓存驱动均内置 Google SRE 熔断器，缓存层复用底层 DB 与 Redis 的熔断能力，防止雪崩
 5. **泛型事件总线**：类型安全的发布/订阅，支持本地总线与 Redis/RabbitMQ 分布式驱动
 6. **可观测性**：Prometheus 指标监控（monitor）与 OpenTelemetry 链路追踪（trace + gormx 自动埋点）
 7. **简洁易用**：提供直观的 API 接口，简化常见操作

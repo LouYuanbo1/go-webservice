@@ -9,7 +9,7 @@ import (
 
 	"github.com/LouYuanbo1/go-webservice/cache"
 	"github.com/LouYuanbo1/go-webservice/cache/driver/redis"
-	"github.com/LouYuanbo1/go-webservice/cachedb"
+	"github.com/LouYuanbo1/go-webservice/dbcache"
 	"github.com/LouYuanbo1/go-webservice/singleflightx"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/skudra-go/ant"
@@ -110,15 +110,15 @@ func setupTestDBWithRedis(t *testing.T) (*AppDB, *cache.Client, *miniredis.Minir
 	return db, client, s, cleanup
 }
 
-func newCacheDB(t *testing.T, db *AppDB, client *cache.Client) *CacheDB[AppDB, *AppDB] {
+func newDBCache(t *testing.T, db *AppDB, client *cache.Client) *DBCache[AppDB, *AppDB] {
 	t.Helper()
-	return NewCacheDB(db, client, &cachedb.Config{
+	return NewDBCache(db, client, &dbcache.Config{
 		TTL:                                3 * time.Second,
 		CacheSafeGapBetweenIndexAndPrimary: 2 * time.Second,
 	})
 }
 
-func seedUserWithDB(t *testing.T, cdb *CacheDB[AppDB, *AppDB], name string, age int) *User {
+func seedUserWithDB(t *testing.T, cdb *DBCache[AppDB, *AppDB], name string, age int) *User {
 	t.Helper()
 	user := &User{Name: name, Email: name + "@test.com", Age: age, Phone: "10000000000"}
 	err := cdb.ExecNoCache(context.Background(), func(ctx context.Context, db *AppDB) error {
@@ -128,15 +128,15 @@ func seedUserWithDB(t *testing.T, cdb *CacheDB[AppDB, *AppDB], name string, age 
 	return user
 }
 
-func TestNewCacheDB(t *testing.T) {
+func TestNewDBCache(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cfg := &cachedb.Config{
+	cfg := &dbcache.Config{
 		TTL:                                10 * time.Second,
 		CacheSafeGapBetweenIndexAndPrimary: 5 * time.Second,
 	}
-	cdb := NewCacheDB(db, client, cfg)
+	cdb := NewDBCache(db, client, cfg)
 
 	assert.NotNil(t, cdb)
 	assert.Same(t, db, cdb.db)
@@ -148,15 +148,15 @@ func TestGetDB(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	assert.Same(t, db, cdb.GetDB())
 }
 
-func TestCacheDB_GetSetDelCache(t *testing.T) {
+func TestDBCache_GetSetDelCache(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 
 	user := seedUserWithDB(t, cdb, "cdbCache", 25)
@@ -177,11 +177,11 @@ func TestCacheDB_GetSetDelCache(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestCacheDB_Exec(t *testing.T) {
+func TestDBCache_Exec(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	seedUserWithDB(t, cdb, "cdbExec", 25)
 
@@ -214,11 +214,11 @@ func TestCacheDB_Exec(t *testing.T) {
 	assert.Equal(t, 30, u2.Age)
 }
 
-func TestCacheDB_Query(t *testing.T) {
+func TestDBCache_Query(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	seedUserWithDB(t, cdb, "cdbQuery", 25)
 
@@ -239,11 +239,11 @@ func TestCacheDB_Query(t *testing.T) {
 	assert.Equal(t, 1, queryCount)
 }
 
-func TestCacheDB_Query_WithTTL(t *testing.T) {
+func TestDBCache_Query_WithTTL(t *testing.T) {
 	db, client, s, cleanup := setupTestDBWithRedis(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	seedUserWithDB(t, cdb, "cdbTTL", 25)
 
@@ -253,7 +253,7 @@ func TestCacheDB_Query_WithTTL(t *testing.T) {
 		return db.Users.Query().Where(ant.Eq(&Users.Name, "cdbTTL")).First(ctx)
 	}
 
-	u1, err := cdb.Query(ctx, "cdb:user:ttl", queryFn, cachedb.WithTTL(1*time.Second))
+	u1, err := cdb.Query(ctx, "cdb:user:ttl", queryFn, dbcache.WithTTL(1*time.Second))
 	require.NoError(t, err)
 	assert.Equal(t, "cdbTTL", u1.Name)
 	assert.Equal(t, 1, queryCount)
@@ -266,11 +266,11 @@ func TestCacheDB_Query_WithTTL(t *testing.T) {
 	assert.Equal(t, 2, queryCount)
 }
 
-func TestCacheDB_Query_NotFound(t *testing.T) {
+func TestDBCache_Query_NotFound(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 
 	queryFn := func(ctx context.Context, db *AppDB) (*User, error) {
@@ -281,11 +281,11 @@ func TestCacheDB_Query_NotFound(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestCacheDB_QueryIndex(t *testing.T) {
+func TestDBCache_QueryIndex(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	u := seedUserWithDB(t, cdb, "cdbQueryIndex", 25)
 
@@ -320,11 +320,11 @@ func TestCacheDB_QueryIndex(t *testing.T) {
 	assert.Equal(t, 0, primaryCallCount)
 }
 
-func TestCacheDB_QueryIndex_MissingPrimary(t *testing.T) {
+func TestDBCache_QueryIndex_MissingPrimary(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	u := seedUserWithDB(t, cdb, "cdbQueryIndex2", 25)
 
@@ -350,11 +350,11 @@ func TestCacheDB_QueryIndex_MissingPrimary(t *testing.T) {
 	assert.Equal(t, u.ID, u2.ID)
 }
 
-func TestCacheDB_QueryNoCache(t *testing.T) {
+func TestDBCache_QueryNoCache(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	seedUserWithDB(t, cdb, "cdbNoCache", 25)
 
@@ -365,11 +365,11 @@ func TestCacheDB_QueryNoCache(t *testing.T) {
 	assert.Equal(t, "cdbNoCache", u.Name)
 }
 
-func TestCacheDB_QueryRowsNoCache(t *testing.T) {
+func TestDBCache_QueryRowsNoCache(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 	seedUserWithDB(t, cdb, "cdbRows1", 25)
 	seedUserWithDB(t, cdb, "cdbRows2", 26)
@@ -381,11 +381,11 @@ func TestCacheDB_QueryRowsNoCache(t *testing.T) {
 	assert.Len(t, users, 2)
 }
 
-func TestCacheDB_Transaction(t *testing.T) {
+func TestDBCache_Transaction(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 
 	err := cdb.Transaction(ctx, func(tx *AppDB) error {
@@ -402,11 +402,11 @@ func TestCacheDB_Transaction(t *testing.T) {
 	assert.Equal(t, "cdbTx", row.Name)
 }
 
-func TestCacheDB_Transaction_Rollback(t *testing.T) {
+func TestDBCache_Transaction_Rollback(t *testing.T) {
 	db, client, cleanup := setupTestDB(t)
 	defer cleanup()
 
-	cdb := newCacheDB(t, db, client)
+	cdb := newDBCache(t, db, client)
 	ctx := context.Background()
 
 	err := cdb.Transaction(ctx, func(tx *AppDB) error {

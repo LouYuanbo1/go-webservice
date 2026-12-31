@@ -6,9 +6,9 @@ package antx
 import (
 	"context"
 	"database/sql"
+	"errors"
 
 	"github.com/LouYuanbo1/go-webservice/breaker"
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"github.com/skudra-go/ant"
 )
 
@@ -18,7 +18,7 @@ func DefaultAcceptable(err error) bool {
 	if err == nil {
 		return true
 	}
-	return errorx.In(err, sql.ErrNoRows, sql.ErrTxDone)
+	return errors.Is(err, sql.ErrNoRows) || errors.Is(err, sql.ErrTxDone)
 }
 
 // WithBreaker 为整个 Context 安装熔断保护（基于 ant 原生 Interceptor 中间件）。

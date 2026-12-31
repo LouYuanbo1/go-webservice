@@ -10,7 +10,6 @@ import (
 
 	"github.com/LouYuanbo1/go-webservice/breaker"
 	"github.com/LouYuanbo1/go-webservice/cache"
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"github.com/LouYuanbo1/go-webservice/singleflightx"
 	"github.com/redis/go-redis/v9"
 )
@@ -24,12 +23,11 @@ type RedisCache struct {
 
 func Init(config *Config, hooks ...redis.Hook) (*redis.Client, error) {
 	if config == nil {
-		return nil, errorx.NewWithDetails(
+		return nil, cache.WrapWithDetails(
 			cache.ErrInit,
-			"cache",
+			nil,
 			"initRedis",
 			"RedisConfig cannot be nil",
-			nil,
 		)
 	}
 	// 构建Redis连接字符串
@@ -54,12 +52,11 @@ func Init(config *Config, hooks ...redis.Hook) (*redis.Client, error) {
 	ctx := context.Background()
 	_, err := redisClient.Ping(ctx).Result()
 	if err != nil {
-		return nil, errorx.NewWithDetails(
+		return nil, cache.WrapWithDetails(
 			cache.ErrInit,
-			"cache",
+			err,
 			"initRedis",
 			"Redis connection failed",
-			err,
 		)
 	}
 	return redisClient, nil
@@ -84,21 +81,19 @@ func (rc *RedisCache) Set(ctx context.Context, key string, val any, ttl time.Dur
 	jsonValue, err := json.Marshal(val)
 	if err != nil {
 		log.Printf("json marshal error: %v", err)
-		return errorx.New(
+		return cache.Wrap(
 			cache.ErrJsonMarshal,
-			"cache",
-			"Set",
 			err,
+			"Set",
 		)
 	}
 	err = rc.client.Set(ctx, key, jsonValue, ttl).Err()
 	if err != nil {
 		log.Printf("redis set error: %v", err)
-		return errorx.New(
+		return cache.Wrap(
 			cache.ErrSet,
-			"cache",
-			"Set",
 			err,
+			"Set",
 		)
 	}
 	return nil
@@ -111,48 +106,23 @@ Val is the pointer to the value to fill.
 func (rc *RedisCache) Get(ctx context.Context, key string, val any) error {
 	jsonValue, err := rc.client.Get(ctx, key).Bytes()
 	if err != nil {
-		return errorx.New(
+		return cache.Wrap(
 			cache.ErrGet,
-			"cache",
-			"Get",
 			err,
+			"Get",
 		)
 	}
 	err = json.Unmarshal(jsonValue, val)
 	if err != nil {
 		log.Printf("json unmarshal error: %v", err)
-		return errorx.New(
+		return cache.Wrap(
 			cache.ErrJsonUnmarshal,
-			"cache",
-			"Get",
 			err,
+			"Get",
 		)
 	}
 	return nil
 }
-
-/*
-Query is callback function to query DB.
-If the cache is not found, it will call query to query from DB and set cache, then fill val.
-Val is the pointer to the value to fill.
-*/
-/*
-func (rc *redisCache) Take(ctx context.Context, val any, key string, query func(val any) error, ttl time.Duration) error {
-	err := rc.Get(ctx, key, val)
-	if err != nil {
-		if !errors.Is(err, redis.Nil) {
-			return err
-		}
-		if err := query(val); err != nil {
-			return err
-		}
-		if err := rc.Set(ctx, key, val, ttl); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-*/
 
 func (rc *RedisCache) Take(ctx context.Context, key string, val any, query func(val any) error, ttl time.Duration) error {
 	// 使用 singleflight 保护整个回源过程
@@ -207,11 +177,10 @@ func (rc *RedisCache) Del(ctx context.Context, keys ...string) error {
 	err := rc.client.Del(ctx, keys...).Err()
 	if err != nil {
 		log.Printf("redis del error: %v", err)
-		return errorx.New(
+		return cache.Wrap(
 			cache.ErrDel,
-			"cache",
-			"Del",
 			err,
+			"Del",
 		)
 	}
 	return nil

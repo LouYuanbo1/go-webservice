@@ -2,9 +2,9 @@ package redis
 
 import (
 	"context"
+	"errors"
 
 	"github.com/LouYuanbo1/go-webservice/breaker"
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -13,7 +13,7 @@ var ignoreCmds = map[string]struct{}{
 }
 
 func acceptable(err error) bool {
-	return err == nil || errorx.In(err, redis.Nil, context.Canceled)
+	return err == nil || errors.Is(err, redis.Nil) || errors.Is(err, context.Canceled)
 }
 
 type BreakerHook struct {

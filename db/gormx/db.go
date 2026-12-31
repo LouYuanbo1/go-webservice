@@ -2,9 +2,9 @@ package gormx
 
 import (
 	"context"
+	"errors"
 
 	"github.com/LouYuanbo1/go-webservice/breaker"
-	"github.com/LouYuanbo1/go-webservice/errorx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -26,7 +26,7 @@ func WithAcceptable(acc func(err error) bool) Option {
 }
 
 func defaultAcceptable(err error) bool {
-	return errorx.In(err, gorm.ErrRecordNotFound, gorm.ErrInvalidTransaction)
+	return errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, gorm.ErrInvalidTransaction)
 }
 
 func NewDB(db *gorm.DB, opts ...Option) *DB {
@@ -52,12 +52,11 @@ func (db *DB) do(ctx context.Context, op string, fn func(*Executor) error) (err 
 	}, db.acceptable)
 
 	if err != nil {
-		if errorx.Is(err, breaker.ErrServiceUnavailable) {
-			return errorx.New(
+		if errors.Is(err, breaker.ErrServiceUnavailable) {
+			return Wrap(
 				getBreakerError(op),
-				"gormx",
-				op,
 				err,
+				op,
 			)
 		}
 		return err
