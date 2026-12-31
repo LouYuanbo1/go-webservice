@@ -32,9 +32,11 @@ type AppDB struct {
 	Users ant.Table[User]
 }
 
+/*
 func (db *AppDB) AntContext() *ant.Context {
 	return &db.Context
 }
+*/
 
 var Users = ant.Fields[User]()
 
@@ -52,7 +54,7 @@ CREATE TABLE users (
 func setupTestDB(t *testing.T) (*AppDB, *cache.Client, func()) {
 	t.Helper()
 
-	db, err := ant.Open[AppDB](context.Background(), sqlite.Dialect, ":memory:", ant.WithTracking(false))
+	db, err := ant.Open[AppDB](context.Background(), sqlite.Dialect, ":memory:?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate", ant.WithTracking(false))
 	require.NoError(t, err)
 
 	// 限制单连接，保证 :memory: 库对后续所有语句可见
@@ -81,7 +83,7 @@ func setupTestDB(t *testing.T) (*AppDB, *cache.Client, func()) {
 func setupTestDBWithRedis(t *testing.T) (*AppDB, *cache.Client, *miniredis.Miniredis, func()) {
 	t.Helper()
 
-	db, err := ant.Open[AppDB](context.Background(), sqlite.Dialect, ":memory:", ant.WithTracking(false))
+	db, err := ant.Open[AppDB](context.Background(), sqlite.Dialect, ":memory:?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate", ant.WithTracking(false))
 	require.NoError(t, err)
 
 	db.DB().SetMaxOpenConns(1)

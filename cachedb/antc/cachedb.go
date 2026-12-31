@@ -8,31 +8,13 @@ import (
 	"github.com/skudra-go/ant"
 )
 
-// HasAntContext 是整库层对用户自定义数据库结构体指针的约束接口。
-// ant 的 Tx 等能力是定义在 *ant.Context 上的泛型方法，普通接口无法捕获，
-// 因此要求用户结构体实现 AntContext 方法返回其内嵌的 *ant.Context，
-// 从而获得编译期安全的整库能力（事务等）。
-//
-// 与 PointerModel[T] 同款约束：类型集合限定为 *T，编译器可验证 T 的
-// 指针类型确实可用。
-//
-// 用法示例（牺牲一点侵入性换取安全性）：
-//
-//	type AppDB struct {
-//		ant.Context
-//		Users ant.Table[User]
-//	}
-//
-//	func (db *AppDB) AntContext() *ant.Context { return &db.Context }
-type HasAntContext[T any] interface {
-	*T
-	AntContext() *ant.Context
-}
-
 // CacheDB 是整库缓存层：包住用户自定义的 DB 结构体（嵌入 ant.Context），
 // 查询与写入闭包可直接访问任意表，实现跨表操作与统一缓存失效。
 // 底层持有 *DB（类型参数 DB 即 *AppDB），事务通过 AntContext().Tx 转发给 ant。
-type CacheDB[T any, DB HasAntContext[T]] struct {
+type CacheDB[T any, DB interface {
+	*T
+	ant.Handle
+}] struct {
 	db    DB
 	cache *cache.Client
 	cfg   *cachedb.Config
@@ -40,7 +22,10 @@ type CacheDB[T any, DB HasAntContext[T]] struct {
 
 // NewCacheDB 构造一个带缓存能力的整库包装器。
 // db 为已由 ant.Open/Wrap 绑定返回的 *AppDB。
-func NewCacheDB[T any, DB HasAntContext[T]](db DB, c *cache.Client, cfg *cachedb.Config) *CacheDB[T, DB] {
+func NewCacheDB[T any, DB interface {
+	*T
+	ant.Handle
+}](db DB, c *cache.Client, cfg *cachedb.Config) *CacheDB[T, DB] {
 	return &CacheDB[T, DB]{
 		db:    db,
 		cache: c,
@@ -186,5 +171,6 @@ func (cdb *CacheDB[T, DB]) QueryRowsNoCache[R any](ctx context.Context, query fu
 // Transaction 在事务中执行 fn，提交或回滚由 ant 管理。
 // 事务内请使用 tx 访问数据，避免使用 cdb 自身方法（缓存层不感知事务）。
 func (cdb *CacheDB[T, DB]) Transaction(ctx context.Context, fn func(tx *T) error, opts ...ant.TxOption) error {
-	return cdb.db.AntContext().Tx(ctx, fn, opts...)
+	//return cdb.db.AntContext().Tx(ctx, fn, opts...)
+	return ant.ContextOf(cdb.db).Tx(ctx, fn, opts...)
 }

@@ -93,7 +93,7 @@ func TestInterceptorRecordsOutcome(t *testing.T) {
 
 func TestWithBreakerEndToEnd(t *testing.T) {
 	ctx := context.Background()
-	dsn := "file::memory:?cache=shared&_pragma=foreign_keys(1)"
+	dsn := "file::memory:?cache=shared&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 
 	brk := breaker.NewGoogleBreaker()
 	db, err := ant.Open[appDB](ctx, sqlite.Dialect, dsn, WithCustomBreaker(brk, nil))
@@ -130,7 +130,7 @@ func TestWithBreakerEndToEnd(t *testing.T) {
 
 func TestBreakerSharedAcrossSessions(t *testing.T) {
 	ctx := context.Background()
-	dsn := "file::memory:?cache=shared&_pragma=foreign_keys(1)"
+	dsn := "file::memory:?cache=shared&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate"
 
 	brk := breaker.NewGoogleBreaker()
 	db, err := ant.Open[appDB](ctx, sqlite.Dialect, dsn, WithCustomBreaker(brk, nil))
