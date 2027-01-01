@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/LouYuanbo1/go-webservice/event"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/stretchr/testify/assert"
 )
@@ -31,7 +32,7 @@ func TestNewBus_NilConfig(t *testing.T) {
 	bus, err := NewBus(nil)
 	assert.Nil(t, bus)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), ErrConnectFailed.Error())
+	assert.Contains(t, err.Error(), event.ErrConnectFailed.Error())
 }
 
 func TestNewBus_InvalidConfig(t *testing.T) {
@@ -95,7 +96,7 @@ func TestSubscribeDuplicateTopic(t *testing.T) {
 
 	_, err = bus.Subscribe("order.updated", handler)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), ErrSubscribeFailed.Error())
+	assert.Contains(t, err.Error(), event.ErrSubscribeFailed.Error())
 }
 
 func TestPublishAfterShutdown(t *testing.T) {

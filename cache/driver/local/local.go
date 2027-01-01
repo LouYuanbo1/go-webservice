@@ -3,17 +3,12 @@ package local
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"log"
 	"time"
 
 	"github.com/LouYuanbo1/go-webservice/cache"
 	"github.com/LouYuanbo1/go-webservice/singleflightx"
 	"github.com/coocood/freecache"
-)
-
-var (
-	ErrInit = errors.New("cache:local cache init error")
 )
 
 var _ cache.Cache = (*LocalCache)(nil)
@@ -25,7 +20,12 @@ type LocalCache struct {
 
 func initLocalCache(config *Config) (*freecache.Cache, error) {
 	if config == nil {
-		return nil, ErrInit
+		return nil, cache.WrapWithDetails(
+			cache.ErrInit,
+			nil,
+			"initLocalCache",
+			"LocalCacheConfig cannot be nil",
+		)
 	}
 	localCache := freecache.NewCache(config.CacheSize)
 	// 返回FreeCache缓存
@@ -55,11 +55,11 @@ func (lc *LocalCache) Set(ctx context.Context, key string, val any, ttl time.Dur
 	byteKey := []byte(key)
 	byteVal, err := json.Marshal(val)
 	if err != nil {
-		return cache.ErrJsonMarshal
+		return cache.Wrap(cache.ErrJsonMarshal, err, "Set")
 	}
 	err = lc.local.Set(byteKey, byteVal, int(ttl))
 	if err != nil {
-		return cache.ErrSet
+		return cache.Wrap(cache.ErrSet, err, "Set")
 	}
 	return nil
 }
@@ -68,11 +68,11 @@ func (lc *LocalCache) Get(ctx context.Context, key string, val any) error {
 	byteKey := []byte(key)
 	jsonValue, err := lc.local.Get(byteKey)
 	if err != nil {
-		return cache.ErrGet
+		return cache.Wrap(cache.ErrGet, err, "Get")
 	}
 	err = json.Unmarshal(jsonValue, val)
 	if err != nil {
-		return cache.ErrJsonUnmarshal
+		return cache.Wrap(cache.ErrJsonUnmarshal, err, "Get")
 	}
 	return nil
 }

@@ -1,4 +1,4 @@
-package redis
+package event
 
 import (
 	"errors"
@@ -7,7 +7,7 @@ import (
 )
 
 const (
-	PkgName = "redis"
+	PkgName = "event"
 )
 
 var errf = errorx.NewFactory(PkgName)

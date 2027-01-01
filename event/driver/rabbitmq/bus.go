@@ -38,8 +38,8 @@ type subscription struct {
 // NewBus 创建基于 RabbitMQ topic 交换机的事件总线，声明 topic 类型交换机并探测连接。
 func NewBus(cfg *Config) (*Bus, error) {
 	if cfg == nil {
-		return nil, WrapWithDetails(
-			ErrConnectFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrConnectFailed,
 			nil,
 			"NewBus",
 			"rabbitmq config cannot be nil",
@@ -52,8 +52,8 @@ func NewBus(cfg *Config) (*Bus, error) {
 
 	conn, err := amqp.Dial(rabbitURL(*cfg))
 	if err != nil {
-		return nil, Wrap(
-			ErrConnectFailed,
+		return nil, event.Wrap(
+			event.ErrConnectFailed,
 			err,
 			"NewBus",
 		)
@@ -61,19 +61,21 @@ func NewBus(cfg *Config) (*Bus, error) {
 	pubCh, err := conn.Channel()
 	if err != nil {
 		_ = conn.Close()
-		return nil, Wrap(
-			ErrChannelFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrConnectFailed,
 			err,
 			"NewBus",
+			"declare channel failed",
 		)
 	}
 	if err := pubCh.ExchangeDeclare(exchange, "topic", true, false, false, false, nil); err != nil {
 		_ = pubCh.Close()
 		_ = conn.Close()
-		return nil, Wrap(
-			ErrExchangeDeclareFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrConnectFailed,
 			err,
 			"NewBus",
+			"declare exchange failed",
 		)
 	}
 	return &Bus{
@@ -97,8 +99,8 @@ func rabbitURL(cfg Config) string {
 // 同一主题当前只允许一个订阅者。
 func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscription, error) {
 	if handler == nil {
-		return nil, WrapWithDetails(
-			ErrConsumeFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			nil,
 			"Subscribe",
 			"handler is nil",
@@ -108,16 +110,15 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return nil, Wrap(
-			ErrClosed,
-			nil,
+		return nil, event.NewError(
+			event.ErrClosed,
 			"Subscribe",
 		)
 	}
 	if _, dup := b.subs[topic]; dup {
 		b.mu.Unlock()
-		return nil, WrapWithDetails(
-			ErrConsumeFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			nil,
 			"Subscribe",
 			fmt.Sprintf("topic %q already subscribed", topic),
@@ -127,17 +128,18 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 
 	ch, err := b.conn.Channel()
 	if err != nil {
-		return nil, Wrap(
-			ErrChannelFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			err,
 			"Subscribe",
+			"declare channel failed",
 		)
 	}
 	q, err := ch.QueueDeclare("", false, true, true, false, nil)
 	if err != nil {
 		_ = ch.Close()
-		return nil, WrapWithDetails(
-			ErrQueueDeclareFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			nil,
 			"Subscribe",
 			fmt.Sprintf("declare queue for topic %q failed", topic),
@@ -145,8 +147,8 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 	}
 	if err := ch.QueueBind(q.Name, topic, b.exchange, false, nil); err != nil {
 		_ = ch.Close()
-		return nil, WrapWithDetails(
-			ErrQueueBindFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			nil,
 			"Subscribe",
 			fmt.Sprintf("bind queue %q to topic %q failed", q.Name, topic),
@@ -159,9 +161,8 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 	if b.closed {
 		b.mu.Unlock()
 		_ = ch.Close()
-		return nil, Wrap(
-			ErrClosed,
-			nil,
+		return nil, event.NewError(
+			event.ErrClosed,
 			"Subscribe",
 		)
 	}
@@ -218,9 +219,8 @@ func (b *Bus) Publish(ctx context.Context, topic string, payload []byte) error {
 	closed := b.closed
 	b.mu.Unlock()
 	if closed {
-		return Wrap(
-			ErrClosed,
-			nil,
+		return event.NewError(
+			event.ErrClosed,
 			"Publish",
 		)
 	}
@@ -235,8 +235,8 @@ func (b *Bus) Publish(ctx context.Context, topic string, payload []byte) error {
 		false,
 		amqp.Publishing{Body: payload},
 	); err != nil {
-		return WrapWithDetails(
-			ErrPublishFailed,
+		return event.WrapWithDetails(
+			event.ErrPublishFailed,
 			nil,
 			"Publish",
 			fmt.Sprintf("publish topic %q failed", topic),
@@ -265,9 +265,9 @@ func (b *Bus) Shutdown(ctx context.Context) error {
 	}
 	_ = b.pubCh.Close()
 	if err := b.conn.Close(); err != nil {
-		return Wrap(
-			ErrClosed,
-			nil,
+		return event.Wrap(
+			event.ErrClosed,
+			err,
 			"Shutdown",
 		)
 	}
