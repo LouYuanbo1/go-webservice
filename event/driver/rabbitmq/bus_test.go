@@ -3,6 +3,7 @@ package rabbitmq
 import (
 	"testing"
 
+	"github.com/LouYuanbo1/go-webservice/event"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -40,7 +41,7 @@ func TestNewBus_NilConfig(t *testing.T) {
 	bus, err := NewBus(nil)
 	assert.Nil(t, bus)
 	assert.Error(t, err)
-	assert.Contains(t, err.Error(), ErrConnectFailed.Error())
+	assert.Contains(t, err.Error(), event.ErrConnectFailed.Error())
 }
 
 func TestNewBus_InvalidHost(t *testing.T) {

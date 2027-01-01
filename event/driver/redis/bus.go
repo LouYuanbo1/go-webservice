@@ -34,8 +34,8 @@ type subscription struct {
 // NewBus 创建一个基于 Redis Pub/Sub 的事件总线，会即时探测连接可用性。
 func NewBus(cfg *Config) (*Bus, error) {
 	if cfg == nil {
-		return nil, WrapWithDetails(
-			ErrConnectFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrConnectFailed,
 			nil,
 			"NewBus",
 			"redis config cannot be nil",
@@ -50,8 +50,8 @@ func NewBus(cfg *Config) (*Bus, error) {
 	})
 	ctx := context.Background()
 	if err := client.Ping(ctx).Err(); err != nil {
-		return nil, Wrap(
-			ErrConnectFailed,
+		return nil, event.Wrap(
+			event.ErrConnectFailed,
 			err,
 			"NewBus",
 		)
@@ -65,8 +65,8 @@ func NewBus(cfg *Config) (*Bus, error) {
 // Subscribe 订阅主题：为每个订阅建立独立 PubSub 连接并启动消费 goroutine。
 func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscription, error) {
 	if handler == nil {
-		return nil, WrapWithDetails(
-			ErrSubscribeFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			nil,
 			"Subscribe",
 			"handler is nil",
@@ -76,16 +76,15 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return nil, Wrap(
-			ErrClosed,
-			nil,
+		return nil, event.NewError(
+			event.ErrClosed,
 			"Subscribe",
 		)
 	}
 	if _, dup := b.subs[topic]; dup {
 		b.mu.Unlock()
-		return nil, WrapWithDetails(
-			ErrSubscribeFailed,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
 			nil,
 			"Subscribe",
 			fmt.Sprintf("topic %q already subscribed", topic),
@@ -97,9 +96,9 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 	ps := b.client.Subscribe(ctx, topic)
 	if _, err := ps.Receive(ctx); err != nil {
 		cancel()
-		return nil, WrapWithDetails(
-			ErrSubscribeFailed,
-			nil,
+		return nil, event.WrapWithDetails(
+			event.ErrSubscribeFailed,
+			err,
 			"Subscribe",
 			fmt.Sprintf("subscribe topic %q failed", topic),
 		)
@@ -116,9 +115,8 @@ func (b *Bus) Subscribe(topic string, handler event.EventHandler) (event.Subscri
 		b.mu.Unlock()
 		cancel()
 		_ = ps.Close()
-		return nil, Wrap(
-			ErrClosed,
-			nil,
+		return nil, event.NewError(
+			event.ErrClosed,
 			"Subscribe",
 		)
 	}
@@ -166,16 +164,15 @@ func (b *Bus) Publish(ctx context.Context, topic string, payload []byte) error {
 	closed := b.closed
 	b.mu.Unlock()
 	if closed {
-		return Wrap(
-			ErrClosed,
-			nil,
+		return event.NewError(
+			event.ErrClosed,
 			"Publish",
 		)
 	}
 	if err := b.client.Publish(ctx, topic, payload).Err(); err != nil {
-		return WrapWithDetails(
-			ErrPublishFailed,
-			nil,
+		return event.WrapWithDetails(
+			event.ErrPublishFailed,
+			err,
 			"Publish",
 			fmt.Sprintf("publish topic %q failed", topic),
 		)
@@ -203,9 +200,9 @@ func (b *Bus) Shutdown(ctx context.Context) error {
 		_ = sub.ps.Close()
 	}
 	if err := b.client.Close(); err != nil {
-		return Wrap(
-			ErrClosed,
-			nil,
+		return event.Wrap(
+			event.ErrClosed,
+			err,
 			"Shutdown",
 		)
 	}
